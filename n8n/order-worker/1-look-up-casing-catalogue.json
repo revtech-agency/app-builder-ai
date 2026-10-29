@@ -1,0 +1,172 @@
+{
+  "name": "Look up casing catalogue",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "query",
+              "type": "string"
+            },
+            {
+              "name": "client_code",
+              "type": "string"
+            },
+            {
+              "name": "casing_family",
+              "type": "string"
+            },
+            {
+              "name": "calibre_mm",
+              "type": "number"
+            },
+            {
+              "name": "colour",
+              "type": "string"
+            },
+            {
+              "name": "limit",
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "id": "d0fe592b-6524-45ca-b6d7-07b8d2ee2108",
+      "name": "When Called",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/products/search",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"limit\":200,\"properties\":[\"name\",\"hs_sku\",\"item_type\",\"casing_family\",\"calibre_mm\",\"colour\",\"pack_type\",\"units_per_pack\",\"min_sale_packs\",\"price\",\"price_per_metre\",\"stock_packs\"]}",
+        "options": {}
+      },
+      "id": "e8035230-cb46-4d42-b7d2-d6e8543f43e5",
+      "name": "Fetch Catalogue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "credentials": {
+        "hubspotOAuth2Api": {
+          "name": "HubSpot account"
+        },
+        "hubspotAppToken": {
+          "name": "AppBuilder HubSpot Service Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/line_items/search",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ limit: 20, properties: [\"hs_product_id\", \"client_code_as_written\"], filterGroups: [{ filters: [{ propertyName: \"client_code_as_written\", operator: \"EQ\", value: ($(\"When Called\").first().json.client_code || \"__none__\").trim() }] }] }) }}",
+        "options": {}
+      },
+      "id": "87d770c1-adab-47df-bb83-c85a932ccb09",
+      "name": "Find Past Code Matches",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "executeOnce": true,
+      "credentials": {
+        "hubspotOAuth2Api": {
+          "name": "HubSpot account"
+        },
+        "hubspotAppToken": {
+          "name": "AppBuilder HubSpot Service Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const input = $('When Called').first().json;\nconst products = $('Fetch Catalogue').first().json.results || [];\nconst codeHits = new Set(($('Find Past Code Matches').first().json.results || []).map((l) => String(l.properties.hs_product_id)));\nconst norm = (s) => String(s || '').toLowerCase();\nconst words = norm(input.query).split(/[^a-z0-9.]+/).filter((w) => w.length > 1);\nconst calibre = Number(input.calibre_mm) || Number((norm(input.query).match(/(?:cal(?:ibre)?\\s*)(\\d+(?:\\.\\d+)?)/) || [])[1]) || null;\nconst limit = Number(input.limit) || 8;\n\nconst scored = products.map((p) => {\n  const pr = p.properties;\n  const hay = norm([pr.name, pr.hs_sku, pr.casing_family, pr.colour, pr.pack_type].join(' '));\n  let score = 0; const why = [];\n  if (codeHits.has(String(p.id))) { score += 100; why.push('matched this client code on a past confirmed order'); }\n  if (input.casing_family && norm(pr.casing_family) === norm(input.casing_family)) { score += 20; why.push('family'); }\n  if (input.colour && norm(pr.colour).includes(norm(input.colour))) { score += 10; why.push('colour'); }\n  const cal = Number(pr.calibre_mm);\n  if (calibre && cal) {\n    const d = Math.abs(cal - calibre);\n    if (d === 0) { score += 30; why.push('exact calibre'); } else if (d <= 2) { score += 15; why.push('calibre within 2 mm'); }\n  }\n  for (const w of words) if (hay.includes(w)) score += 3;\n  return {\n    sku: pr.hs_sku, product_id: p.id, name: pr.name, casing_family: pr.casing_family,\n    calibre_mm: cal || null, colour: pr.colour, pack_type: pr.pack_type,\n    metres_per_pack: Number(pr.units_per_pack), min_sale_packs: Number(pr.min_sale_packs) || 1,\n    price_per_pack: Number(pr.price), price_per_metre: Number(pr.price_per_metre),\n    stock_packs: Number(pr.stock_packs), in_stock: Number(pr.stock_packs) > 0,\n    score, match_reason: why.join(', ') || 'keyword match',\n  };\n}).filter((p) => p.score > 0).sort((a, b) => b.score - a.score || b.stock_packs - a.stock_packs);\n\nreturn [{ json: { success: true, currency: 'EUR', count: Math.min(scored.length, limit), items: scored.slice(0, limit) } }];"
+      },
+      "id": "3a059838-bdbd-4ad5-8817-560746c0795e",
+      "name": "Rank Matches",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "When Called": {
+      "main": [
+        [
+          {
+            "node": "Fetch Catalogue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Catalogue": {
+      "main": [
+        [
+          {
+            "node": "Find Past Code Matches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Past Code Matches": {
+      "main": [
+        [
+          {
+            "node": "Rank Matches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "any"
+  },
+  "tags": [
+    {
+      "name": "order-worker"
+    },
+    {
+      "name": "subworkflow"
+    },
+    {
+      "name": "tool"
+    },
+    {
+      "name": "appbuilder"
+    }
+  ],
+  "pinData": {}
+}
