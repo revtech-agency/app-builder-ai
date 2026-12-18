@@ -1,0 +1,253 @@
+{
+  "name": "Approve order from offer link",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "order-approval",
+        "responseMode": "responseNode",
+        "options": {
+          "ignoreBots": true
+        }
+      },
+      "id": "0656bcd2-3c8a-42fd-8dd2-8526a102dd33",
+      "name": "Open Approve Link",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "b8570fb0-2652-4420-b825-bf641ea908f4"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.hubapi.com/crm/v3/objects/deals/{{ String(($json.query && $json.query.deal) || ($json.body && $json.body.deal) || '0').replace(/[^0-9]/g, '') || '0' }}?properties=dealname,dealstage,pipeline,source_message_id,amount",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "options": {}
+      },
+      "id": "e037f858-88b7-4ebb-a875-e20039bdfd72",
+      "name": "Fetch Deal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        96
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "hubspotOAuth2Api": {
+          "name": "HubSpot account"
+        },
+        "hubspotAppToken": {
+          "name": "AppBuilder HubSpot Service Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "order-approval",
+        "responseMode": "responseNode",
+        "options": {
+          "ignoreBots": true
+        }
+      },
+      "id": "9deca887-6698-41af-9078-281c75c54909",
+      "name": "Confirm Approval",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        192
+      ],
+      "webhookId": "db77d0ac-517f-4b54-a7ef-8d64907d6b86"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const isPost = $('Confirm Approval').isExecuted;\nconst req = (isPost ? $('Confirm Approval') : $('Open Approve Link')).first().json;\nconst deal = String((req.query && req.query.deal) || (req.body && req.body.deal) || '').replace(/[^0-9]/g, '');\nconst token = String((req.query && req.query.token) || (req.body && req.body.token) || '').replace(/[^A-Za-z0-9]/g, '');\nconst d = $('Fetch Deal').first().json;\nconst p = d.properties || {};\nconst STAGES = { '6315918556': 'Ready to confirm', '6315918554': 'Waiting on client', '6315918557': 'Confirmed' };\n// Email orders are stamped gmail-<email id>, app orders app-<token>.\nconst valid = Boolean(deal && token && d.id === deal && p.pipeline === '4275310781' && (p.source_message_id === 'gmail-' + token || p.source_message_id === 'app-' + token));\nconst already = valid && p.dealstage === '6315918557';\nconst approvable = valid && (p.dealstage === '6315918556' || p.dealstage === '6315918554');\nconst esc = (s) => String(s || '').replace(/[&<>\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst page = (title, body) => '<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>' + title + '</title><style>body{font-family:Helvetica,Arial,sans-serif;background:#f4f5f9;color:#1f2330;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;padding:16px}.c{background:#fff;border:1px solid #e3e5ec;border-radius:12px;padding:28px;max-width:420px;width:100%}h1{font-size:20px;margin:0 0 8px}p{color:#4b5060}button{background:#4f46e5;color:#fff;border:0;border-radius:8px;padding:12px 18px;font-size:15px;cursor:pointer;width:100%}</style></head><body><div class=\"c\">' + body + '</div></body></html>';\nconst name = esc(p.dealname);\nconst amount = p.amount ? ' · ' + new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' }).format(Number(p.amount)) : '';\nlet html; let confirm = false;\nif (!valid) html = page('Link not valid', '<h1>This approval link is not valid</h1><p>Please reply to the offer email and our order desk will help.</p>');\nelse if (already) html = page('Already confirmed', '<h1>Order already confirmed</h1><p>' + name + ' is confirmed. Thank you.</p>');\nelse if (!approvable) html = page('Being reviewed', '<h1>Our order desk is reviewing this order</h1><p>' + name + ' (' + esc(STAGES[p.dealstage] || 'in review') + '). We will be in touch shortly.</p>');\nelse if (!isPost) html = page('Approve order', '<h1>Approve your order</h1><p>' + name + amount + ' excl. VAT, as in the offer PDF.</p><form method=\"post\"><input type=\"hidden\" name=\"deal\" value=\"' + deal + '\"><input type=\"hidden\" name=\"token\" value=\"' + token + '\"><button type=\"submit\">Approve order</button></form>');\nelse { confirm = true; html = page('Order confirmed', '<h1>Thank you, your order is confirmed</h1><p>' + name + amount + '. We will send the delivery details by email.</p>'); }\nreturn [{ json: { confirm, deal, html } }];"
+      },
+      "id": "d1260018-80ca-4249-b80b-85638df2ec17",
+      "name": "Check Approval",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.confirm }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "180ec314-3062-4ec1-bd0a-d2c335b1d7d2",
+      "name": "Confirm Now?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.hubapi.com/crm/v3/objects/deals/{{ $('Check Approval').first().json.deal }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { dealstage: '6315918557', closedate: $now.toISO() } }) }}",
+        "options": {}
+      },
+      "id": "65025c2b-959b-45e5-a00f-6f61d953d5e0",
+      "name": "Mark Deal Confirmed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        32
+      ],
+      "credentials": {
+        "hubspotOAuth2Api": {
+          "name": "HubSpot account"
+        },
+        "hubspotAppToken": {
+          "name": "AppBuilder HubSpot Service Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $('Check Approval').first().json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "id": "5615dc20-9d28-45be-bdb4-5bdb906c6f6a",
+      "name": "Show Page",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1120,
+        96
+      ]
+    }
+  ],
+  "connections": {
+    "Open Approve Link": {
+      "main": [
+        [
+          {
+            "node": "Fetch Deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Deal": {
+      "main": [
+        [
+          {
+            "node": "Check Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm Approval": {
+      "main": [
+        [
+          {
+            "node": "Fetch Deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Approval": {
+      "main": [
+        [
+          {
+            "node": "Confirm Now?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm Now?": {
+      "main": [
+        [
+          {
+            "node": "Mark Deal Confirmed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Show Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Deal Confirmed": {
+      "main": [
+        [
+          {
+            "node": "Show Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "order-worker"
+    },
+    {
+      "name": "appbuilder"
+    }
+  ],
+  "pinData": {}
+}

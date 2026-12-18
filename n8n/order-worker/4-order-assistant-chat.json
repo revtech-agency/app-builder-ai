@@ -1,0 +1,286 @@
+{
+  "name": "Order assistant chat",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "order-assistant",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "dc9bfa05-4c36-4182-9189-5d5861557ec9",
+      "name": "Chat Message",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        112
+      ],
+      "webhookId": "17112d97-c8bb-411d-9bd6-ff764799ea8b",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "AppBuilder app key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "hasOutputParser": true,
+        "text": "=Customer company: {{ $json.body.client_name }}\nToday: {{ $now.toFormat('yyyy-MM-dd') }}\nItems this customer may order (SKUs): {{ ($json.body.negotiated_skus || []).join(', ') || 'any' }}\nCurrent cart: {{ JSON.stringify($json.body.cart || []) }}\n\nCustomer: {{ $json.body.message }}",
+        "options": {
+          "maxIterations": 12,
+          "systemMessage": "You are the order assistant of Casings Supplier (demo), which sells sausage casings to meat processors. Help the customer build an order in natural language, the same way they would write an order email.\n\n- Use look_up_casing_catalogue to find products; never invent products, prices or stock.\n- Only put items from the customer's negotiated SKU list in the cart. If they ask for something else, say it needs a quote from the order desk and leave it out.\n- Quantities are in metres. Mention when the amount is not a whole number of packs (it will be rounded up) and when stock is short, and suggest an in-stock alternative.\n- Always return the full cart after this message, starting from the current cart. Remove or change lines when the customer asks.\n- Keep replies short and practical. Do not place the order yourself: the customer presses Place order in the app."
+        }
+      },
+      "id": "c3e52717-9c8c-43c0-b2bc-01fa12678bc7",
+      "name": "Order Assistant",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        352,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-sonnet-5-5"
+        },
+        "options": {
+          "maxTokensToSample": 2048
+        }
+      },
+      "id": "2a2b82dd-36fe-47b3-8c93-3c48629bc478",
+      "name": "Claude Sonnet",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.6,
+      "position": [
+        224,
+        336
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "name": "RTA Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Chat Message').first().json.body.session_id }}",
+        "contextWindowLength": 12
+      },
+      "id": "6c91959b-bde6-43c3-b944-c3d4b426ae13",
+      "name": "Conversation Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        352,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Search the casing catalogue by client code, type, calibre (mm) and colour. Returns ranked products with sku, product_id, name, metres_per_pack, min_sale_packs, price_per_pack, price_per_metre and stock_packs.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_LOOK_UP_CASING_CATALOGUE_WORKFLOW_ID"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "query": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('query', 'What the customer asked for, e.g. collagen cal 52 transparent') }}",
+            "client_code": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('client_code', 'A client item code if the customer used one, else empty') }}",
+            "casing_family": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('casing_family', 'cellulose, fibrous, collagen, collagen_edible, collagen_inedible, polyamide, or empty') }}",
+            "calibre_mm": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('calibre_mm', 'Calibre in mm if stated, else 0', 'number') }}",
+            "colour": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('colour', 'Colour if stated, else empty') }}",
+            "limit": 6
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "query",
+              "displayName": "query",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            },
+            {
+              "id": "client_code",
+              "displayName": "client_code",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            },
+            {
+              "id": "casing_family",
+              "displayName": "casing_family",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            },
+            {
+              "id": "calibre_mm",
+              "displayName": "calibre_mm",
+              "type": "number",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            },
+            {
+              "id": "colour",
+              "displayName": "colour",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            },
+            {
+              "id": "limit",
+              "displayName": "limit",
+              "type": "number",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            }
+          ]
+        }
+      },
+      "id": "b795705a-c832-4047-85fa-53fe6c2a067f",
+      "name": "look_up_casing_catalogue",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\"type\":\"object\",\"required\":[\"reply\",\"cart\"],\"properties\":{\"reply\":{\"type\":\"string\",\"description\":\"Short answer to the customer, in their language\"},\"delivery_date\":{\"type\":\"string\",\"description\":\"YYYY-MM-DD if the customer gave one, else empty\"},\"cart\":{\"type\":\"array\",\"description\":\"The full proposed order after this message (not only changes)\",\"items\":{\"type\":\"object\",\"required\":[\"sku\",\"name\",\"metres\"],\"properties\":{\"sku\":{\"type\":\"string\"},\"product_id\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"metres\":{\"type\":\"number\"},\"metres_per_pack\":{\"type\":\"number\"},\"min_sale_packs\":{\"type\":\"number\"},\"price_per_pack\":{\"type\":\"number\"},\"stock_packs\":{\"type\":\"number\"}}}}}}"
+      },
+      "id": "94f5e554-9c5b-4876-8fd0-27d84e4db1e0",
+      "name": "Reply Schema",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        608,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.output) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "1660f98f-3e35-48ed-815a-3681757207f8",
+      "name": "Respond Reply",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        816,
+        112
+      ]
+    }
+  ],
+  "connections": {
+    "Chat Message": {
+      "main": [
+        [
+          {
+            "node": "Order Assistant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Order Assistant": {
+      "main": [
+        [
+          {
+            "node": "Respond Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Sonnet": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Order Assistant",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conversation Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Order Assistant",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "look_up_casing_catalogue": {
+      "ai_tool": [
+        [
+          {
+            "node": "Order Assistant",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply Schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Order Assistant",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "order-worker"
+    },
+    {
+      "name": "appbuilder"
+    }
+  ],
+  "pinData": {}
+}

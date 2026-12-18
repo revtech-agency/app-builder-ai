@@ -1,0 +1,319 @@
+{
+  "name": "Send offer for app order",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "app-order-offer",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "9a4a1600-a8c2-407c-809a-668e79c1e969",
+      "name": "App Order Placed",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        96
+      ],
+      "webhookId": "7ee02ed9-b131-43f7-ad96-25877b06c8fa",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "AppBuilder app key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.hubapi.com/crm/v3/objects/deals/{{ String($json.body.deal_id || '0').replace(/[^0-9]/g, '') || '0' }}?properties=pipeline,source_message_id,dealstage",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "options": {}
+      },
+      "id": "711d854e-1165-4c92-b444-0232ddcb2a6a",
+      "name": "Fetch Deal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        96
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "hubspotAppToken": {
+          "name": "AppBuilder HubSpot Service Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.properties ? $json.properties.source_message_id : \"\" }}",
+              "rightValue": "={{ 'app-' + $('App Order Placed').first().json.body.token }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "leftValue": "={{ $json.properties ? $json.properties.pipeline : \"\" }}",
+              "rightValue": "4275310781",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "60211514-a98e-4a52-ae71-a9dc60ad338e",
+      "name": "Deal Matches Token?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_SEND_ORDER_OFFER_WORKFLOW_ID"
+        },
+        "mode": "once",
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "to": "={{ $('App Order Placed').first().json.body.to }}",
+            "client_name": "={{ $('App Order Placed').first().json.body.client_name }}",
+            "order_ref": "={{ $('App Order Placed').first().json.body.order_ref }}",
+            "delivery_date": "={{ $('App Order Placed').first().json.body.delivery_date }}",
+            "intro": "={{ $('App Order Placed').first().json.body.intro }}",
+            "currency": "EUR",
+            "approve_url": "=https://revtech-agency.app.n8n.cloud/webhook/order-approval?deal={{ $('Fetch Deal').first().json.id }}&token={{ $('App Order Placed').first().json.body.token }}",
+            "deal_id": "={{ $('Fetch Deal').first().json.id }}",
+            "line_item_ids": "={{ $('App Order Placed').first().json.body.line_item_ids }}",
+            "lines": "={{ $('App Order Placed').first().json.body.lines }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "to",
+              "displayName": "to",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            },
+            {
+              "id": "client_name",
+              "displayName": "client_name",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            },
+            {
+              "id": "order_ref",
+              "displayName": "order_ref",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            },
+            {
+              "id": "delivery_date",
+              "displayName": "delivery_date",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            },
+            {
+              "id": "intro",
+              "displayName": "intro",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            },
+            {
+              "id": "approve_url",
+              "displayName": "approve_url",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            },
+            {
+              "id": "deal_id",
+              "displayName": "deal_id",
+              "type": "string",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            },
+            {
+              "id": "line_item_ids",
+              "displayName": "line_item_ids",
+              "type": "array",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            },
+            {
+              "id": "lines",
+              "displayName": "lines",
+              "type": "array",
+              "required": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "defaultMatch": false
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "989d9a8d-03c7-473f-84c5-9af794c5f5ed",
+      "name": "Send Order Offer",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ success: true, quote_url: $json.quote_url, pdf_url: $json.pdf_url, total: $json.total }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "63c4b887-6edf-4f8c-aec1-2504f19e1f75",
+      "name": "Respond Sent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        896,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"success\":false,\"error\":\"deal and token do not match\"}",
+        "options": {
+          "responseCode": 403
+        }
+      },
+      "id": "c7c7815b-5ef5-4e66-a5d7-4c8db9cc0a4a",
+      "name": "Respond Rejected",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        672,
+        192
+      ]
+    }
+  ],
+  "connections": {
+    "App Order Placed": {
+      "main": [
+        [
+          {
+            "node": "Fetch Deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Deal": {
+      "main": [
+        [
+          {
+            "node": "Deal Matches Token?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deal Matches Token?": {
+      "main": [
+        [
+          {
+            "node": "Send Order Offer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Order Offer": {
+      "main": [
+        [
+          {
+            "node": "Respond Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "order-worker"
+    },
+    {
+      "name": "appbuilder"
+    }
+  ],
+  "pinData": {}
+}

@@ -1,0 +1,340 @@
+{
+  "name": "Send order offer (HubSpot quote)",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "to",
+              "type": "string"
+            },
+            {
+              "name": "client_name",
+              "type": "string"
+            },
+            {
+              "name": "order_ref",
+              "type": "string"
+            },
+            {
+              "name": "delivery_date",
+              "type": "string"
+            },
+            {
+              "name": "intro",
+              "type": "string"
+            },
+            {
+              "name": "currency",
+              "type": "string"
+            },
+            {
+              "name": "approve_url",
+              "type": "string"
+            },
+            {
+              "name": "deal_id",
+              "type": "string"
+            },
+            {
+              "name": "line_item_ids",
+              "type": "array"
+            },
+            {
+              "name": "lines",
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "id": "216d9bcb-3eda-4d30-b02f-d0270c88c0c7",
+      "name": "When Called",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/quotes",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: { hs_title: 'Order offer ' + $json.order_ref + ' · ' + $json.client_name, hs_expiration_date: $now.plus({ days: 7 }).toFormat('yyyy-MM-dd'), hs_status: 'DRAFT', hs_language: 'en', hs_currency: $json.currency || 'EUR', hubspot_owner_id: '102119619', hs_comments: ($json.intro || '') + (($json.lines || []).some(l => l.note) ? '\\n\\n' + $json.lines.filter(l => l.note).map(l => l.name + ': ' + l.note).join('\\n') : '') }, associations: [ { to: { id: String($json.deal_id) }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 64 }] }, { to: { id: '1421424009445' }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 286 }] } ].concat(($json.line_item_ids || []).map(id => ({ to: { id: String(id) }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 67 }] }))) }) }}",
+        "options": {}
+      },
+      "id": "e46cf3cf-2fa5-4f8f-a88a-f2b3dfef8797",
+      "name": "Create Quote",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "credentials": {
+        "hubspotAppToken": {
+          "name": "AppBuilder HubSpot Service Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.hubapi.com/crm/v3/objects/quotes/{{ $('Create Quote').first().json.id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"properties\":{\"hs_status\":\"APPROVAL_NOT_NEEDED\"}}",
+        "options": {}
+      },
+      "id": "6db73491-46ab-409b-801f-7bc577d01a9d",
+      "name": "Publish Quote",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "credentials": {
+        "hubspotAppToken": {
+          "name": "AppBuilder HubSpot Service Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 15,
+        "unit": "seconds"
+      },
+      "id": "01132934-6a4f-4594-af53-88d7e2769638",
+      "name": "Wait for PDF",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        672,
+        0
+      ],
+      "webhookId": "677c5d6b-78e3-406e-a5ec-a8a1bb43f164"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.hubapi.com/crm/v3/objects/quotes/{{ $('Create Quote').first().json.id }}?properties=hs_quote_link,hs_pdf_download_link,hs_quote_number,hs_quote_amount",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "options": {}
+      },
+      "id": "fb608e4f-976b-4d86-86e9-c0d1a6ae1ba1",
+      "name": "Get Quote Links",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        0
+      ],
+      "credentials": {
+        "hubspotAppToken": {
+          "name": "AppBuilder HubSpot Service Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const i = $('When Called').first().json;\nconst q = $('Get Quote Links').first().json.properties || {};\nconst cur = i.currency || 'EUR';\nconst money = (n) => new Intl.NumberFormat('en-IE', { style: 'currency', currency: cur }).format(Number(n) || 0);\nconst esc = (s) => String(s ?? '').replace(/[&<>\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst lines = i.lines || [];\nconst total = lines.reduce((s, l) => s + (Number(l.packs) || 0) * (Number(l.price_per_pack) || 0), 0);\nconst rows = lines.map((l) => '<tr><td style=\"padding:6px 8px;border-bottom:1px solid #e3e5ec\">' + esc(l.client_code || '') + '</td><td style=\"padding:6px 8px;border-bottom:1px solid #e3e5ec\">' + esc(l.name) + (l.note ? '<br><small>' + esc(l.note) + '</small>' : '') + ((l.alternatives || []).length ? '<br><small>Alternatives: ' + l.alternatives.map((a) => esc(a.name)).join('; ') + '</small>' : '') + '</td><td style=\"padding:6px 8px;border-bottom:1px solid #e3e5ec;text-align:right\">' + esc(l.packs) + ' × ' + esc(l.metres_per_pack) + ' m</td><td style=\"padding:6px 8px;border-bottom:1px solid #e3e5ec;text-align:right\">' + money((Number(l.packs) || 0) * (Number(l.price_per_pack) || 0)) + '</td></tr>').join('');\nconst html = '<p>' + esc(i.intro || 'Thank you for your order.') + '</p>'\n  + '<p><b>Order ' + esc(i.order_ref) + '</b> · delivery ' + esc(i.delivery_date || 'to be confirmed') + '</p>'\n  + '<table style=\"border-collapse:collapse;font-size:14px\"><tr><th style=\"text-align:left;padding:6px 8px\">Your code</th><th style=\"text-align:left;padding:6px 8px\">Item</th><th style=\"text-align:right;padding:6px 8px\">Packs</th><th style=\"text-align:right;padding:6px 8px\">Total</th></tr>' + rows\n  + '<tr><td colspan=\"3\" style=\"padding:6px 8px;font-weight:bold\">Total (excl. VAT)</td><td style=\"padding:6px 8px;text-align:right;font-weight:bold\">' + money(total) + '</td></tr></table>'\n  + (i.approve_url ? '<p style=\"margin-top:20px\"><a href=\"' + esc(i.approve_url) + '\" style=\"background:#4f46e5;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none\">Approve this order</a></p>' : '')\n  + '<p>Quote ' + esc(q.hs_quote_number || '') + ': ' + (q.hs_quote_link ? '<a href=\"' + esc(q.hs_quote_link) + '\">view online</a>' : '') + (q.hs_pdf_download_link ? ' · <a href=\"' + esc(q.hs_pdf_download_link) + '\">download PDF</a>' : '') + '</p>'\n  + '<p>Casings Supplier (demo) · order desk</p>';\nreturn [{ json: { html, subject: 'Order offer ' + i.order_ref + ' · ' + money(total), total, quote_id: $('Create Quote').first().json.id, quote_url: q.hs_quote_link || '', pdf_url: q.hs_pdf_download_link || '' } }];"
+      },
+      "id": "d464cb12-3f03-4970-90e1-f0297f7b3d80",
+      "name": "Build Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('When Called').first().json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "Casings Supplier (demo)"
+        }
+      },
+      "id": "cc4a559b-0855-4c5a-af1d-3e34c70cef4d",
+      "name": "Email Offer",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1344,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "name": "DaniS TMT Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ok",
+              "name": "success",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "mid",
+              "name": "message_id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "qid",
+              "name": "quote_id",
+              "value": "={{ $('Build Email').first().json.quote_id }}",
+              "type": "string"
+            },
+            {
+              "id": "qurl",
+              "name": "quote_url",
+              "value": "={{ $('Build Email').first().json.quote_url }}",
+              "type": "string"
+            },
+            {
+              "id": "pdf",
+              "name": "pdf_url",
+              "value": "={{ $('Build Email').first().json.pdf_url }}",
+              "type": "string"
+            },
+            {
+              "id": "tot",
+              "name": "total",
+              "value": "={{ $('Build Email').first().json.total }}",
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "id": "0bbc31f0-990f-456d-8384-720d086d2ca1",
+      "name": "Return",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1568,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "When Called": {
+      "main": [
+        [
+          {
+            "node": "Create Quote",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Quote": {
+      "main": [
+        [
+          {
+            "node": "Publish Quote",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish Quote": {
+      "main": [
+        [
+          {
+            "node": "Wait for PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for PDF": {
+      "main": [
+        [
+          {
+            "node": "Get Quote Links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Quote Links": {
+      "main": [
+        [
+          {
+            "node": "Build Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Email": {
+      "main": [
+        [
+          {
+            "node": "Email Offer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Offer": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "order-worker"
+    },
+    {
+      "name": "subworkflow"
+    },
+    {
+      "name": "appbuilder"
+    }
+  ],
+  "pinData": {}
+}
